@@ -178,7 +178,7 @@ export class LeaveBalanceEngine {
     return user.leaveBalance;
   }
 
-  static async checkEligibility(employeeId: string, leaveType: string, numberOfDays: number, includePending: boolean = true): Promise<{ eligible: boolean, reason?: string, requiresDocument?: boolean }> {
+  static async checkEligibility(employeeId: string, leaveType: string, numberOfDays: number, includePending: boolean = true, excludeLeaveId?: string): Promise<{ eligible: boolean, reason?: string, requiresDocument?: boolean }> {
     const balance = await this.syncLeaveBalance(employeeId);
 
     let pendingDays = 0;
@@ -188,11 +188,16 @@ export class LeaveBalanceEngine {
         ? { $in: ['Restricted Holiday', 'Restricted Leave'] }
         : leaveType;
 
-      const pendingLeaves = await Leave.find({
+      const query: any = {
         userId: employeeId,
         leaveType: queryType,
         status: 'pending'
-      }, null, { bypassTenant: true });
+      };
+      if (excludeLeaveId) {
+        query._id = { $ne: excludeLeaveId };
+      }
+
+      const pendingLeaves = await Leave.find(query, null, { bypassTenant: true });
       pendingDays = pendingLeaves.reduce((sum: number, l: any) => sum + (l.numberOfDays || 0), 0);
     }
 

@@ -17,7 +17,7 @@ const config: CapacitorConfig = {
   appName: "TruFlow",
 
   server: {
-    url: "https://attendance-truflow.vercel.app",
+    url: "https://attendance.truflow.in/",
     cleartext: false,
   },
 };

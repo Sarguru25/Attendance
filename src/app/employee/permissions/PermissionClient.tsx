@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react';
 import useSWR from 'swr';
 import { format, differenceInMinutes, parse } from 'date-fns';
-import { Timer, Plus, CheckCircle, XCircle, AlertCircle, Clock, Save, ArrowRight } from 'lucide-react';
+import { Timer, Plus, CheckCircle, XCircle, AlertCircle, Clock, Save, ArrowRight, Pencil, Trash2, Loader2 } from 'lucide-react';
 
 const fetcher = (url: string) => fetch(url).then(res => res.json());
 
@@ -23,6 +23,8 @@ export default function PermissionClient() {
   const { data: attData, mutate: mutateAtts } = useSWR(`/api/employee/permissions/attendance-for-compensation?year=${compYear}&month=${compMonth}`, fetcher);
 
   const [isApplying, setIsApplying] = useState(false);
+  const [editingPerm, setEditingPerm] = useState<any>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({ date: '', fromTime: '', toTime: '', reason: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -47,6 +49,41 @@ export default function PermissionClient() {
     }
   }, [formData.fromTime, formData.toTime]);
 
+  const openApplyModal = () => {
+    setEditingPerm(null);
+    setFormData({ date: '', fromTime: '', toTime: '', reason: '' });
+    setIsApplying(true);
+  };
+
+  const openEditModal = (p: any) => {
+    setEditingPerm(p);
+    setFormData({
+      date: format(new Date(p.date), 'yyyy-MM-dd'),
+      fromTime: p.fromTime || '',
+      toTime: p.toTime || '',
+      reason: p.reason || ''
+    });
+    setIsApplying(true);
+  };
+
+  const handleDelete = async (p: any) => {
+    if (!confirm('Are you sure you want to delete this permission request?')) return;
+    setDeletingId(p._id);
+    try {
+      const res = await fetch(`/api/employee/permissions/${p._id}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      alert('Permission deleted successfully');
+      mutatePerms();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (calculatedDuration <= 0) return alert('Duration must be greater than 0');
@@ -54,15 +91,18 @@ export default function PermissionClient() {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/employee/permissions', {
-        method: 'POST',
+      const url = editingPerm ? `/api/employee/permissions/${editingPerm._id}` : '/api/employee/permissions';
+      const method = editingPerm ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...formData, duration: calculatedDuration })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      alert('Permission requested successfully');
+      alert(editingPerm ? 'Permission updated successfully' : 'Permission requested successfully');
       setIsApplying(false);
+      setEditingPerm(null);
       setFormData({ date: '', fromTime: '', toTime: '', reason: '' });
       mutatePerms();
     } catch (err: any) {
@@ -115,7 +155,7 @@ export default function PermissionClient() {
           <p className="text-sm text-muted-foreground mt-1">Request short permissions and manage compensations</p>
         </div>
         <button
-          onClick={() => setIsApplying(true)}
+          onClick={openApplyModal}
           className="flex items-center px-4 py-2 bg-primary text-primary-foreground font-bold rounded-xl hover:bg-primary/90 transition-colors"
         >
           <Plus className="w-4 h-4 mr-2" /> Request Permission
@@ -157,6 +197,7 @@ export default function PermissionClient() {
                 <th className="px-4 py-3">Reason</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Compensation</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -188,11 +229,38 @@ export default function PermissionClient() {
                       <span className="text-success font-bold text-xs"><CheckCircle className="w-3 h-3 inline mr-1" />Completed</span>
                     )}
                   </td>
+                  <td className="px-4 py-3 text-right">
+                    {p.status === 'Pending Approval' && (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(p)}
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                          title="Edit Permission"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(p)}
+                          disabled={deletingId === p._id}
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
+                          title="Delete Permission"
+                        >
+                          {deletingId === p._id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </td>
                 </tr>
               ))}
               {permissions.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground font-bold">No permissions found.</td>
+                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground font-bold">No permissions found.</td>
                 </tr>
               )}
             </tbody>
@@ -204,8 +272,8 @@ export default function PermissionClient() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="bg-card w-full max-w-md rounded-2xl shadow-xl overflow-hidden animate-in zoom-in-95 duration-200">
             <div className="p-4 border-b border-border flex justify-between items-center">
-              <h3 className="font-bold text-lg">Request Permission</h3>
-              <button onClick={() => setIsApplying(false)} className="text-muted-foreground hover:text-foreground"><XCircle className="w-5 h-5" /></button>
+              <h3 className="font-bold text-lg">{editingPerm ? 'Edit Permission' : 'Request Permission'}</h3>
+              <button onClick={() => { setIsApplying(false); setEditingPerm(null); }} className="text-muted-foreground hover:text-foreground"><XCircle className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleSubmit} className="p-4 space-y-4">
               <div>
@@ -231,7 +299,7 @@ export default function PermissionClient() {
                 <textarea required rows={2} className="w-full border border-border rounded-xl px-3 py-2 bg-background" value={formData.reason} onChange={e => setFormData({ ...formData, reason: e.target.value })}></textarea>
               </div>
               <button disabled={isSubmitting || calculatedDuration > balance.remainingMinutes} type="submit" className="w-full py-2 bg-primary text-primary-foreground font-bold rounded-xl disabled:opacity-50">
-                {isSubmitting ? 'Submitting...' : 'Submit Request'}
+                {isSubmitting ? (editingPerm ? 'Saving...' : 'Submitting...') : (editingPerm ? 'Save Changes' : 'Submit Request')}
               </button>
             </form>
           </div>
